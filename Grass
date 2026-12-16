@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Grass Field</title>
+  <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/aframe-extras@7.2.0/dist/aframe-extras.min.js"></script>
+  <script>
+    // Scatters lots of grass blades around the field
+    AFRAME.registerComponent('grass-blades', {
+      schema: { count: { default: 1500 }, area: { default: 60 } },
+      init: function () {
+        for (var i = 0; i < this.data.count; i++) {
+          var blade = document.createElement('a-cone');
+          var x = (Math.random() - 0.5) * this.data.area;
+          var z = (Math.random() - 0.5) * this.data.area;
+          var h = 0.3 + Math.random() * 0.5;
+          var shade = 90 + Math.floor(Math.random() * 80);
+          blade.setAttribute('position', x + ' ' + (h / 2) + ' ' + z);
+          blade.setAttribute('radius-bottom', 0.04);
+          blade.setAttribute('radius-top', 0);
+          blade.setAttribute('height', h);
+          blade.setAttribute('segments-radial', 4);
+          blade.setAttribute('color', 'rgb(40,' + shade + ',40)');
+          this.el.appendChild(blade);
+        }
+      }
+    });
+
+    // A simple bouncy ball. Grab it with the grip button in VR and let go to throw.
+    // On desktop, click it to kick it away from you.
+    AFRAME.registerComponent('toy-ball', {
+      init: function () {
+        var el = this.el;
+        var radius = 0.2;
+        this.vel = new THREE.Vector3(0, 0, 0);
+        this.held = null;
+        this.lastPos = new THREE.Vector3();
+        this.tmp = new THREE.Vector3();
+        var self = this;
+
+        // Desktop: click the ball to kick it away from the camera
+        el.addEventListener('click', function () {
+          var cam = document.querySelector('[camera]').object3D;
+          var ballPos = new THREE.Vector3();
+          el.object3D.getWorldPosition(ballPos);
+          var camPos = new THREE.Vector3();
+          cam.getWorldPosition(camPos);
+          var dir = ballPos.sub(camPos).setY(0.4).normalize();
+          self.vel.copy(dir).multiplyScalar(6);
+        });
+
+        // VR: grab and throw with either controller
+        var hands = document.querySelectorAll('[oculus-touch-controls]');
+        hands.forEach(function (hand) {
+          hand.addEventListener('gripdown', function () {
+            var hp = new THREE.Vector3();
+            var bp = new THREE.Vector3();
+            hand.object3D.getWorldPosition(hp);
+            el.object3D.getWorldPosition(bp);
+            if (hp.distanceTo(bp) < 0.6) {
+              self.held = hand;
+              self.vel.set(0, 0, 0);
+            }
+          });
+          hand.addEventListener('gripup', function () {
+            if (self.held === hand) { self.held = null; }
+          });
+        });
+      },
+      tick: function (time, dt) {
+        var step = Math.min(dt, 50) / 1000;
+        var obj = this.el.object3D;
+        var radius = 0.2;
+
+        if (this.held) {
+          // Follow the hand and remember how fast it is moving
+          this.held.object3D.getWorldPosition(this.tmp);
+          this.vel.copy(this.tmp).sub(this.lastPos).divideScalar(step || 1);
+          this.lastPos.copy(this.tmp);
+          obj.position.copy(this.tmp);
+          return;
+        }
+
+        this.lastPos.copy(obj.position);
+
+        // Gravity
+        this.vel.y -= 9.8 * step;
+        obj.position.addScaledVector(this.vel, step);
+
+        // Bounce on the ground
+        if (obj.position.y < radius) {
+          obj.position.y = radius;
+          this.vel.y = Math.abs(this.vel.y) * 0.7;
+          this.vel.x *= 0.95;
+          this.vel.z *= 0.95;
+          if (Math.abs(this.vel.y) < 0.3) { this.vel.y = 0; }
+        }
+
+        // Keep the ball inside the field
+        if (Math.abs(obj.position.x) > 48) { this.vel.x *= -0.8; obj.position.x = Math.sign(obj.position.x) * 48; }
+        if (Math.abs(obj.position.z) > 48) { this.vel.z *= -0.8; obj.position.z = Math.sign(obj.position.z) * 48; }
+      }
+    });
+  </script>
+</head>
+<body>
+  <a-scene>
+    <a-sky color="#87CEEB"></a-sky>
+    <a-light type="ambient" color="#ffffff" intensity="0.7"></a-light>
+    <a-light type="directional" position="5 10 5" intensity="0.8"></a-light>
+
+    <a-plane rotation="-90 0 0" width="100" height="100" color="#3a8c3a"></a-plane>
+
+    <a-entity grass-blades="count: 1500; area: 60"></a-entity>
+
+    <a-sphere position="20 12 -30" radius="3" color="#FFE066" material="shader: flat"></a-sphere>
+
+    <!-- The ball: drops in front of you at the start -->
+    <a-sphere class="clickable" toy-ball position="0 2 -2" radius="0.2" color="#ff3b30" metalness="0.2" roughness="0.4"></a-sphere>
+
+    <a-entity id="rig" movement-controls="fly: false; speed: 0.3" position="0 0 0">
+      <a-entity camera look-controls position="0 1.6 0">
+        <a-entity cursor="rayOrigin: mouse" raycaster="objects: .clickable"></a-entity>
+      </a-entity>
+      <a-entity oculus-touch-controls="hand: left"></a-entity>
+      <a-entity oculus-touch-controls="hand: right"></a-entity>
+    </a-entity>
+  </a-scene>
+</body>
+</html>
